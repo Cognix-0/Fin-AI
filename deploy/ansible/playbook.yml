@@ -1,0 +1,59 @@
+- hosts: web
+  become: true
+  gather_facts: false
+  vars:
+    app_dir: /opt/fin-ai
+  tasks:
+    - name: Wait for the server to accept SSH
+      wait_for_connection:
+        timeout: 300
+
+    - name: Install Docker
+      apt:
+        name:
+          - docker.io
+          - docker-compose-v2
+        update_cache: true
+        state: present
+
+    - name: Start Docker
+      service:
+        name: docker
+        state: started
+        enabled: true
+
+    - name: Create app folder
+      file:
+        path: "{{ app_dir }}"
+        state: directory
+
+    - name: Copy compose file
+      copy:
+        src: ../../docker-compose.yml
+        dest: "{{ app_dir }}/docker-compose.yml"
+
+    - name: Copy cloud compose file
+      copy:
+        src: ../docker-compose.cloud.yml
+        dest: "{{ app_dir }}/docker-compose.cloud.yml"
+
+    - name: Write .env
+      copy:
+        dest: "{{ app_dir }}/.env"
+        content: |
+          PUBLIC_HOST={{ public_ip }}
+          DOCKERHUB_USER={{ dockerhub_user }}
+
+    - name: Start the app
+      command: docker compose -f docker-compose.yml -f docker-compose.cloud.yml up -d --pull always --no-build
+      args:
+        chdir: "{{ app_dir }}"
+
+    - name: Wait for the backend to be healthy
+      uri:
+        url: http://localhost:8000/api/v1/health
+        status_code: 200
+      register: health
+      until: health.status == 200
+      retries: 30
+      delay: 10
