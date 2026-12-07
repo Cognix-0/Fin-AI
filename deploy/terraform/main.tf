@@ -12,7 +12,7 @@ provider "azurerm" {
 }
 
 variable "location" {
-  default = "southeastasia"
+  default = "centralindia"
 }
 
 variable "vm_size" {
