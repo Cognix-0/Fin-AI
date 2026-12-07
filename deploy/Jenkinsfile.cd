@@ -1,0 +1,56 @@
+pipeline {
+  agent { label 'rootless-docker' }
+  environment {
+    SSH_KEY = '/home/user/.ssh/fin-ai-azure'
+  }
+  stages {
+    stage('Checkout') {
+      steps {
+        git url: 'https://github.com/Cognix-0/Fin-AI.git', branch: 'main'
+      }
+    }
+    stage('Terraform: create Azure server') {
+      steps {
+        dir('deploy/terraform') {
+          sh '''
+            export ARM_SUBSCRIPTION_ID=$(az account show --query id -o tsv)
+            terraform init -input=false
+            terraform apply -auto-approve -input=false
+            terraform output -raw public_ip > ../../vm_ip.txt
+          '''
+        }
+      }
+    }
+    stage('Build and push to Docker Hub') {
+      steps {
+        withCredentials([usernamePassword(credentialsId: 'dockerhub',
+                         usernameVariable: 'DH_USER', passwordVariable: 'DH_PASS')]) {
+          sh '''
+            export PUBLIC_HOST=$(cat vm_ip.txt)
+            docker compose -p fin-ai build
+            echo "$DH_PASS" | docker login -u "$DH_USER" --password-stdin
+            for s in db backend frontend; do
+              docker tag fin-ai-$s:latest $DH_USER/fin-ai-$s:latest
+              docker push $DH_USER/fin-ai-$s:latest
+            done
+            docker logout
+          '''
+        }
+      }
+    }
+    stage('Ansible: deploy to Azure') {
+      steps {
+        withCredentials([usernamePassword(credentialsId: 'dockerhub',
+                         usernameVariable: 'DH_USER', passwordVariable: 'DH_PASS')]) {
+          sh '''
+            IP=$(cat vm_ip.txt)
+            cd deploy/ansible
+            printf "[web]\\n$IP ansible_user=azureuser ansible_ssh_private_key_file=$SSH_KEY\\n" > inventory.ini
+            export ANSIBLE_HOST_KEY_CHECKING=False
+            ansible-playbook -i inventory.ini playbook.yml -e public_ip=$IP -e dockerhub_user=$DH_USER
+          '''
+        }
+      }
+    }
+  }
+}
