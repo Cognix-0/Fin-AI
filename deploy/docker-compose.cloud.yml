@@ -1,0 +1,10 @@
+services:
+  db:
+    image: ${DOCKERHUB_USER}/fin-ai-db:latest
+    pull_policy: always
+  backend:
+    image: ${DOCKERHUB_USER}/fin-ai-backend:latest
+    pull_policy: always
+  frontend:
+    image: ${DOCKERHUB_USER}/fin-ai-frontend:latest
+    pull_policy: always
